@@ -4,15 +4,20 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -29,10 +34,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private var assistantStatus by mutableStateOf("النسخة الأولية قيد التطوير")
     private var isCapturing by mutableStateOf(false)
+    private var latestCapture by mutableStateOf<Bitmap?>(null)
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -79,6 +88,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun showLatestCapture() {
+        val imageFile = File(filesDir, "latest_capture.jpg")
+        val bitmap = if (imageFile.exists()) BitmapFactory.decodeFile(imageFile.absolutePath) else null
+        latestCapture = bitmap
+        assistantStatus = if (bitmap != null) {
+            "تم تحميل آخر صورة ملتقطة من الشاشة."
+        } else {
+            "لم تُحفظ صورة بعد. ابدأ التقاط الشاشة وافتح لعبة RONDA ثم حاول مجدداً."
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -87,7 +107,9 @@ class MainActivity : ComponentActivity() {
                     RondaHome(
                         status = assistantStatus,
                         isCapturing = isCapturing,
+                        latestCapture = latestCapture,
                         onStartAssistant = { startAssistant() },
+                        onShowLatestCapture = { showLatestCapture() },
                         onStopAssistant = {
                             stopService(Intent(this, ScreenCaptureService::class.java))
                             isCapturing = false
@@ -104,7 +126,9 @@ class MainActivity : ComponentActivity() {
 private fun RondaHome(
     status: String,
     isCapturing: Boolean,
+    latestCapture: Bitmap?,
     onStartAssistant: () -> Unit,
+    onShowLatestCapture: () -> Unit,
     onStopAssistant: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -123,10 +147,24 @@ private fun RondaHome(
             Button(onClick = if (isCapturing) onStopAssistant else onStartAssistant) {
                 Text(if (isCapturing) "إيقاف المساعد" else stringResource(R.string.start_assistant))
             }
-            Text(
-                status,
-                modifier = Modifier.padding(top = 16.dp)
-            )
+            Button(
+                onClick = onShowLatestCapture,
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                Text("عرض آخر صورة ملتقطة")
+            }
+            Text(status, modifier = Modifier.padding(top = 16.dp))
+            if (latestCapture != null) {
+                Image(
+                    bitmap = latestCapture.asImageBitmap(),
+                    contentDescription = "آخر صورة ملتقطة من لعبة RONDA",
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .padding(top = 16.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
         }
     }
 }

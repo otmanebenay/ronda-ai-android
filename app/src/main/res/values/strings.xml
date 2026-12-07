@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RONDA AI</string>
+    <string name="home_subtitle">مساعدك الذكي لتحليل لعبة الروندا</string>
+    <string name="start_assistant">بدء المساعد</string>
+    <string name="development_status">النسخة الأولية قيد التطوير</string>
+</resources>

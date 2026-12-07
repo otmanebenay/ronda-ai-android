@@ -14,14 +14,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             MaterialTheme {
-                RondaHome()
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                    RondaHome()
+                }
             }
         }
     }
@@ -37,16 +43,16 @@ private fun RondaHome() {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text("RONDA AI", style = MaterialTheme.typography.headlineLarge)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
             Text(
-                "مساعدك لتحليل لعبة الروندا",
+                stringResource(R.string.home_subtitle),
                 modifier = Modifier.padding(top = 12.dp, bottom = 24.dp)
             )
             Button(onClick = { /* Screen capture permission will be added in a later step. */ }) {
-                Text("بدء المساعد قريباً")
+                Text(stringResource(R.string.start_assistant))
             }
             Text(
-                "النسخة الأولية قيد التطوير",
+                stringResource(R.string.development_status),
                 modifier = Modifier.padding(top = 16.dp)
             )
         }

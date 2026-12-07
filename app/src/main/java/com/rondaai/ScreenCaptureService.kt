@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -17,9 +18,13 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.WindowManager
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
 
 class ScreenCaptureService : Service() {
 
@@ -28,6 +33,7 @@ class ScreenCaptureService : Service() {
     private var imageReader: ImageReader? = null
     private val handler = Handler(Looper.getMainLooper())
     private var isStopping = false
+    private var lastSavedAt = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -131,9 +137,17 @@ class ScreenCaptureService : Service() {
 
         imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also { reader ->
             reader.setOnImageAvailableListener({ source ->
-                val image = source.acquireLatestImage()
-                if (image != null) {
+                val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastSavedAt >= 1500L) {
+                        saveLatestFrame(image)
+                        lastSavedAt = now
+                    }
                     Log.d(TAG, "Screen frame received: ${image.width}x${image.height}")
+                } catch (error: Exception) {
+                    Log.e(TAG, "Unable to save screen frame", error)
+                } finally {
                     image.close()
                 }
             }, handler)
@@ -157,6 +171,60 @@ class ScreenCaptureService : Service() {
             handler
         )
         Log.i(TAG, "Screen capture started: ${width}x${height}")
+    }
+
+    private fun saveLatestFrame(image: android.media.Image) {
+        val plane = image.planes.firstOrNull() ?: return
+        val buffer: ByteBuffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val pixels = IntArray(image.width * image.height)
+
+        for (y in 0 until image.height) {
+            val rowStart = y * rowStride
+            for (x in 0 until image.width) {
+                val offset = rowStart + x * pixelStride
+                val r = buffer.get(offset).toInt() and 0xFF
+                val g = buffer.get(offset + 1).toInt() and 0xFF
+                val b = buffer.get(offset + 2).toInt() and 0xFF
+                val a = buffer.get(offset + 3).toInt() and 0xFF
+                pixels[y * image.width + x] = android.graphics.Color.argb(a, r, g, b)
+            }
+        }
+
+        val original = Bitmap.createBitmap(
+            pixels,
+            image.width,
+            image.height,
+            Bitmap.Config.ARGB_8888
+        )
+        val maxDimension = 1280
+        val scale = minOf(1f, maxDimension.toFloat() / maxOf(image.width, image.height))
+        val output = if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                original,
+                (image.width * scale).toInt().coerceAtLeast(1),
+                (image.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else {
+            original
+        }
+
+        val target = File(filesDir, "latest_capture.jpg")
+        val temporary = File(filesDir, "latest_capture.tmp")
+        FileOutputStream(temporary).use { stream ->
+            output.compress(Bitmap.CompressFormat.JPEG, 82, stream)
+            stream.flush()
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+
+        if (output !== original) output.recycle()
+        original.recycle()
+        Log.i(TAG, "Saved latest screen frame: ${target.length()} bytes")
     }
 
     private fun stopCapture() {

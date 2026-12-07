@@ -1,6 +1,7 @@
 package com.rondaai
 
 import android.app.Activity
+import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -28,13 +29,26 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 class MainActivity : ComponentActivity() {
     private var assistantStatus by mutableStateOf("النسخة الأولية قيد التطوير")
+    private var isCapturing by mutableStateOf(false)
 
     private val screenCaptureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            assistantStatus = if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                "تم منح إذن مشاركة الشاشة. التقاط الشاشة وتحليل الأوراق لم يُفعّلا بعد."
+            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+                try {
+                    val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                        putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                        putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+                    }
+                    startForegroundService(serviceIntent)
+                    isCapturing = true
+                    assistantStatus = "تم منح الإذن. جارٍ بدء التقاط الشاشة..."
+                } catch (error: Exception) {
+                    isCapturing = false
+                    assistantStatus = "تعذر بدء التقاط الشاشة: ${error.localizedMessage ?: "خطأ غير معروف"}"
+                }
             } else {
-                "لم يتم منح إذن مشاركة الشاشة. يمكنك المحاولة مرة أخرى."
+                isCapturing = false
+                assistantStatus = "لم يتم منح إذن مشاركة الشاشة. يمكنك المحاولة مرة أخرى."
             }
         }
 
@@ -45,9 +59,15 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     RondaHome(
                         status = assistantStatus,
+                        isCapturing = isCapturing,
                         onStartAssistant = {
                             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                             screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+                        },
+                        onStopAssistant = {
+                            stopService(Intent(this, ScreenCaptureService::class.java))
+                            isCapturing = false
+                            assistantStatus = "تم إيقاف التقاط الشاشة."
                         }
                     )
                 }
@@ -59,7 +79,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun RondaHome(
     status: String,
-    onStartAssistant: () -> Unit
+    isCapturing: Boolean,
+    onStartAssistant: () -> Unit,
+    onStopAssistant: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -74,8 +96,8 @@ private fun RondaHome(
                 stringResource(R.string.home_subtitle),
                 modifier = Modifier.padding(top = 12.dp, bottom = 24.dp)
             )
-            Button(onClick = onStartAssistant) {
-                Text(stringResource(R.string.start_assistant))
+            Button(onClick = if (isCapturing) onStopAssistant else onStartAssistant) {
+                Text(if (isCapturing) "إيقاف المساعد" else stringResource(R.string.start_assistant))
             }
             Text(
                 status,

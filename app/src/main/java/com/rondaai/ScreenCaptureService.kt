@@ -27,6 +27,7 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var isStopping = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -141,7 +142,7 @@ class ScreenCaptureService : Service() {
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
                 Log.i(TAG, "System stopped screen sharing")
-                stopCapture()
+                releaseCapture(stopProjection = false)
             }
         }, handler)
 
@@ -159,23 +160,40 @@ class ScreenCaptureService : Service() {
     }
 
     private fun stopCapture() {
+        releaseCapture(stopProjection = true)
+    }
+
+    private fun releaseCapture(stopProjection: Boolean) {
+        if (isStopping) return
+        isStopping = true
+
+        val projection = mediaProjection
+        mediaProjection = null
+
         try {
             virtualDisplay?.release()
             virtualDisplay = null
             imageReader?.setOnImageAvailableListener(null, null)
             imageReader?.close()
             imageReader = null
-            mediaProjection?.stop()
-            mediaProjection = null
         } catch (error: Exception) {
-            Log.w(TAG, "Error while stopping capture", error)
+            Log.w(TAG, "Error while releasing screen capture resources", error)
         }
+
+        if (stopProjection) {
+            try {
+                projection?.stop()
+            } catch (error: Exception) {
+                Log.w(TAG, "Error while stopping media projection", error)
+            }
+        }
+
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        stopCapture()
+        releaseCapture(stopProjection = true)
         super.onDestroy()
     }
 

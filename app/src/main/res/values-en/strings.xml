@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RONDA AI</string>
+    <string name="home_subtitle">Your smart assistant for Ronda</string>
+    <string name="start_assistant">Start assistant</string>
+    <string name="development_status">Early version in development</string>
+</resources>

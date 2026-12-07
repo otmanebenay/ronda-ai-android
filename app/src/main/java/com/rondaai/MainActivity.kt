@@ -1,8 +1,11 @@
 package com.rondaai
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -31,6 +34,15 @@ class MainActivity : ComponentActivity() {
     private var assistantStatus by mutableStateOf("النسخة الأولية قيد التطوير")
     private var isCapturing by mutableStateOf(false)
 
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                launchScreenCapture()
+            } else {
+                assistantStatus = "يجب السماح بإشعارات RONDA AI حتى يظهر إشعار التقاط الشاشة."
+            }
+        }
+
     private val screenCaptureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -52,6 +64,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private fun launchScreenCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+    }
+
+    private fun startAssistant() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            launchScreenCapture()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -60,10 +87,7 @@ class MainActivity : ComponentActivity() {
                     RondaHome(
                         status = assistantStatus,
                         isCapturing = isCapturing,
-                        onStartAssistant = {
-                            val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-                            screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
-                        },
+                        onStartAssistant = { startAssistant() },
                         onStopAssistant = {
                             stopService(Intent(this, ScreenCaptureService::class.java))
                             isCapturing = false

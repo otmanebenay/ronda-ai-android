@@ -16,6 +16,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
@@ -31,7 +32,7 @@ class ScreenCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private val handler = Handler(Looper.getMainLooper())
+    private var captureThread: HandlerThread? = null
     private var isStopping = false
     private var lastSavedAt = 0L
 
@@ -59,6 +60,7 @@ class ScreenCaptureService : Service() {
 
         try {
             startAsForeground()
+            writeCaptureStatus("الخدمة بدأت، جارٍ تهيئة التقاط الشاشة")
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             mediaProjection = manager.getMediaProjection(resultCode, resultData)
             startScreenCapture()
@@ -135,7 +137,10 @@ class ScreenCaptureService : Service() {
         val height = metrics.heightPixels.coerceAtLeast(1)
         val density = metrics.densityDpi
 
-        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2).also { reader ->
+        captureThread = HandlerThread("RondaScreenCapture").apply { start() }
+        val captureHandler = Handler(captureThread!!.looper)
+
+        imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3).also { reader ->
             reader.setOnImageAvailableListener({ source ->
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
@@ -143,14 +148,16 @@ class ScreenCaptureService : Service() {
                     if (now - lastSavedAt >= 1500L) {
                         saveLatestFrame(image)
                         lastSavedAt = now
+                        writeCaptureStatus("تم استقبال إطار وحفظ الصورة بنجاح")
                     }
                     Log.d(TAG, "Screen frame received: ${image.width}x${image.height}")
                 } catch (error: Exception) {
                     Log.e(TAG, "Unable to save screen frame", error)
+                    writeCaptureStatus("خطأ أثناء حفظ الإطار: ${error.message ?: error.javaClass.simpleName}")
                 } finally {
                     image.close()
                 }
-            }, handler)
+            }, captureHandler)
         }
 
         projection.registerCallback(object : MediaProjection.Callback() {
@@ -158,7 +165,7 @@ class ScreenCaptureService : Service() {
                 Log.i(TAG, "System stopped screen sharing")
                 releaseCapture(stopProjection = false)
             }
-        }, handler)
+        }, captureHandler)
 
         virtualDisplay = projection.createVirtualDisplay(
             "RONDA-AI-Screen",
@@ -168,8 +175,9 @@ class ScreenCaptureService : Service() {
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
             imageReader!!.surface,
             null,
-            handler
+            captureHandler
         )
+        writeCaptureStatus("تم إنشاء شاشة الالتقاط ${width}x${height}، في انتظار أول إطار")
         Log.i(TAG, "Screen capture started: ${width}x${height}")
     }
 
@@ -227,6 +235,14 @@ class ScreenCaptureService : Service() {
         Log.i(TAG, "Saved latest screen frame: ${target.length()} bytes")
     }
 
+    private fun writeCaptureStatus(message: String) {
+        try {
+            File(filesDir, "capture_status.txt").writeText(message)
+        } catch (error: Exception) {
+            Log.w(TAG, "Unable to write capture status", error)
+        }
+    }
+
     private fun stopCapture() {
         releaseCapture(stopProjection = true)
     }
@@ -244,6 +260,8 @@ class ScreenCaptureService : Service() {
             imageReader?.setOnImageAvailableListener(null, null)
             imageReader?.close()
             imageReader = null
+            captureThread?.quitSafely()
+            captureThread = null
         } catch (error: Exception) {
             Log.w(TAG, "Error while releasing screen capture resources", error)
         }

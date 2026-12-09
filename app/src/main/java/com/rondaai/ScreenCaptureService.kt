@@ -35,11 +35,25 @@ class ScreenCaptureService : Service() {
     private var captureThread: HandlerThread? = null
     private var isStopping = false
     private var lastSavedAt = 0L
+    @Volatile private var saveFramesEnabled = true
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopCapture()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopCapture()
+                return START_NOT_STICKY
+            }
+            ACTION_PAUSE_SAVING -> {
+                saveFramesEnabled = false
+                writeCaptureStatus("تم إيقاف حفظ الإطارات مؤقتاً أثناء عرض RONDA AI")
+                return START_STICKY
+            }
+            ACTION_RESUME_SAVING -> {
+                saveFramesEnabled = true
+                lastSavedAt = 0L
+                writeCaptureStatus("عاد التطبيق إلى الخلفية؛ استؤنف حفظ إطارات اللعبة")
+                return START_STICKY
+            }
         }
 
         if (mediaProjection != null) return START_STICKY
@@ -145,7 +159,7 @@ class ScreenCaptureService : Service() {
                 val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
                     val now = SystemClock.elapsedRealtime()
-                    if (now - lastSavedAt >= 1500L) {
+                    if (saveFramesEnabled && now - lastSavedAt >= 1500L) {
                         saveLatestFrame(image)
                         lastSavedAt = now
                         writeCaptureStatus("تم استقبال إطار وحفظ الصورة بنجاح")
@@ -289,6 +303,8 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "ronda.extra.RESULT_CODE"
         const val EXTRA_RESULT_DATA = "ronda.extra.RESULT_DATA"
         const val ACTION_STOP = "com.rondaai.action.STOP_CAPTURE"
+        const val ACTION_PAUSE_SAVING = "com.rondaai.action.PAUSE_SAVING"
+        const val ACTION_RESUME_SAVING = "com.rondaai.action.RESUME_SAVING"
         private const val TAG = "RondaScreenCapture"
         private const val NOTIFICATION_ID = 4101
     }

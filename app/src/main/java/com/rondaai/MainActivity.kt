@@ -88,6 +88,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (isCapturing) {
+            val intent = Intent(this, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_PAUSE_SAVING
+            }
+            startService(intent)
+        }
+    }
+
+    override fun onStop() {
+        if (isCapturing) {
+            val intent = Intent(this, ScreenCaptureService::class.java).apply {
+                action = ScreenCaptureService.ACTION_RESUME_SAVING
+            }
+            startService(intent)
+        }
+        super.onStop()
+    }
+
     private fun showLatestCapture() {
         val imageFile = File(filesDir, "latest_capture.jpg")
         val bitmap = if (imageFile.exists()) BitmapFactory.decodeFile(imageFile.absolutePath) else null

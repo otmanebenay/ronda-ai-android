@@ -95,7 +95,15 @@ class MainActivity : ComponentActivity() {
         assistantStatus = if (bitmap != null) {
             "تم تحميل آخر صورة ملتقطة من الشاشة."
         } else {
-            "لم تُحفظ صورة بعد. ابدأ التقاط الشاشة وافتح لعبة RONDA ثم حاول مجدداً."
+            val diagnostic = File(filesDir, "capture_status.txt")
+                .takeIf { it.exists() }
+                ?.readText()
+                ?.trim()
+            if (diagnostic.isNullOrBlank()) {
+                "لم تصل أي صورة بعد. حالة الالتقاط غير متوفرة؛ أعد بدء المساعد وافتح لعبة RONDA."
+            } else {
+                "لم تُحفظ صورة بعد. حالة الالتقاط: $diagnostic"
+            }
         }
     }
 

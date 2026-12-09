@@ -2,8 +2,11 @@ package com.rondaai
 
 import android.Manifest
 import android.app.Activity
+import android.app.AppOpsManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
+import android.os.Process
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.projection.MediaProjectionManager
@@ -42,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private var assistantStatus by mutableStateOf("النسخة الأولية قيد التطوير")
     private var isCapturing by mutableStateOf(false)
     private var latestCapture by mutableStateOf<Bitmap?>(null)
+    private var awaitingUsageAccess = false
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -78,7 +82,16 @@ class MainActivity : ComponentActivity() {
         screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
     }
 
-    private fun startAssistant() {
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+        return appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            Process.myUid(),
+            packageName
+        ) == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun requestCapturePermission() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -88,24 +101,23 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        if (isCapturing) {
-            val intent = Intent(this, ScreenCaptureService::class.java).apply {
-                action = ScreenCaptureService.ACTION_PAUSE_SAVING
-            }
-            startService(intent)
+    private fun startAssistant() {
+        if (!hasUsageAccess()) {
+            awaitingUsageAccess = true
+            assistantStatus = "فعّل صلاحية الوصول إلى بيانات الاستخدام، ثم ارجع إلى RONDA AI."
+            startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            return
         }
+        requestCapturePermission()
     }
 
-    override fun onStop() {
-        if (isCapturing) {
-            val intent = Intent(this, ScreenCaptureService::class.java).apply {
-                action = ScreenCaptureService.ACTION_RESUME_SAVING
-            }
-            startService(intent)
+    override fun onResume() {
+        super.onResume()
+        if (awaitingUsageAccess && hasUsageAccess()) {
+            awaitingUsageAccess = false
+            assistantStatus = "تم تفعيل مراقبة اللعبة. وافق الآن على مشاركة الشاشة لبدء الالتقاط."
+            requestCapturePermission()
         }
-        super.onStop()
     }
 
     private fun showLatestCapture() {

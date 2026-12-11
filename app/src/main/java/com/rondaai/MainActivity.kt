@@ -46,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private var assistantStatus by mutableStateOf("النسخة الأولية قيد التطوير")
     private var isCapturing by mutableStateOf(false)
     private var latestCapture by mutableStateOf<Bitmap?>(null)
+    private var recognizedValues by mutableStateOf<List<String>>(emptyList())
+    private var isAnalyzing by mutableStateOf(false)
+    private val cardValueRecognizer by lazy { CardValueRecognizer() }
     private var awaitingUsageAccess = false
     private var awaitingOverlayAccess = false
 
@@ -136,6 +139,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun analyzeLatestCapture() {
+        val imageFile = File(filesDir, "latest_capture.jpg")
+        val bitmap = latestCapture ?: if (imageFile.exists()) BitmapFactory.decodeFile(imageFile.absolutePath) else null
+        if (bitmap == null) {
+            assistantStatus = "لا توجد صورة لتحليلها. افتح لعبة RONDA وانتظر التقاط صورة."
+            return
+        }
+        isAnalyzing = true
+        assistantStatus = "جارٍ قراءة أرقام الأوراق من الصورة على الجهاز..."
+        cardValueRecognizer.recognize(bitmap) { values, error ->
+            isAnalyzing = false
+            if (error != null) {
+                assistantStatus = "تعذرت قراءة الصورة: $error"
+                recognizedValues = emptyList()
+            } else {
+                recognizedValues = values
+                assistantStatus = if (values.isEmpty()) {
+                    "لم أتعرف على أرقام واضحة. جرّب صورة أوضح تظهر فيها الأوراق كاملة."
+                } else {
+                    "انتهى التحليل الأولي. راجع القيم؛ قد تحتوي القراءة على أخطاء."
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        cardValueRecognizer.close()
+        super.onDestroy()
+    }
+
     private fun showLatestCapture() {
         val imageFile = File(filesDir, "latest_capture.jpg")
         val bitmap = if (imageFile.exists()) BitmapFactory.decodeFile(imageFile.absolutePath) else null
@@ -166,6 +199,9 @@ class MainActivity : ComponentActivity() {
                         latestCapture = latestCapture,
                         onStartAssistant = { startAssistant() },
                         onShowLatestCapture = { showLatestCapture() },
+                        onAnalyzeLatestCapture = { analyzeLatestCapture() },
+                        recognizedValues = recognizedValues,
+                        isAnalyzing = isAnalyzing,
                         onStopAssistant = {
                             stopService(Intent(this, ScreenCaptureService::class.java))
                             isCapturing = false
@@ -185,6 +221,9 @@ private fun RondaHome(
     latestCapture: Bitmap?,
     onStartAssistant: () -> Unit,
     onShowLatestCapture: () -> Unit,
+    onAnalyzeLatestCapture: () -> Unit,
+    recognizedValues: List<String>,
+    isAnalyzing: Boolean,
     onStopAssistant: () -> Unit
 ) {
     Surface(modifier = Modifier.fillMaxSize()) {
@@ -209,7 +248,20 @@ private fun RondaHome(
             ) {
                 Text("عرض آخر صورة ملتقطة")
             }
+            Button(
+                onClick = onAnalyzeLatestCapture,
+                enabled = !isAnalyzing,
+                modifier = Modifier.padding(top = 10.dp)
+            ) {
+                Text(if (isAnalyzing) "جارٍ تحليل الأوراق..." else "تحليل قيم الأوراق")
+            }
             Text(status, modifier = Modifier.padding(top = 16.dp))
+            if (recognizedValues.isNotEmpty()) {
+                Text(
+                    "القيم التي قرأها التطبيق: " + recognizedValues.joinToString("، "),
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
             if (latestCapture != null) {
                 Image(
                     bitmap = latestCapture.asImageBitmap(),

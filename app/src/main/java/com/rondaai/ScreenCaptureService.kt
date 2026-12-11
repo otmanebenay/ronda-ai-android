@@ -41,6 +41,8 @@ class ScreenCaptureService : Service() {
     @Volatile private var saveFramesEnabled = false
     private var lastUsageQueryTime = 0L
     private var currentForegroundPackage: String? = null
+    @Volatile private var manuallyPaused = false
+    private var floatingOverlay: FloatingOverlayController? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
@@ -54,9 +56,16 @@ class ScreenCaptureService : Service() {
                 return START_STICKY
             }
             ACTION_RESUME_SAVING -> {
-                saveFramesEnabled = true
+                manuallyPaused = false
                 lastSavedAt = 0L
-                writeCaptureStatus("عاد التطبيق إلى الخلفية؛ استؤنف حفظ إطارات اللعبة")
+                writeCaptureStatus("استؤنف حفظ إطارات اللعبة")
+                return START_STICKY
+            }
+            ACTION_TOGGLE_PAUSE -> {
+                manuallyPaused = !manuallyPaused
+                if (!manuallyPaused) lastSavedAt = 0L
+                floatingOverlay?.setPaused(manuallyPaused)
+                writeCaptureStatus(if (manuallyPaused) "أوقف المستخدم حفظ الصور مؤقتاً" else "استأنف المستخدم حفظ الصور")
                 return START_STICKY
             }
         }
@@ -198,6 +207,14 @@ class ScreenCaptureService : Service() {
             null,
             captureHandler
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.provider.Settings.canDrawOverlays(this)) {
+            floatingOverlay = FloatingOverlayController(this) {
+                manuallyPaused = !manuallyPaused
+                if (!manuallyPaused) lastSavedAt = 0L
+                floatingOverlay?.setPaused(manuallyPaused)
+                writeCaptureStatus(if (manuallyPaused) "أوقف المستخدم حفظ الصور مؤقتاً من الأيقونة العائمة" else "استأنف المستخدم حفظ الصور من الأيقونة العائمة")
+            }.also { it.show() }
+        }
         writeCaptureStatus("تم إنشاء شاشة الالتقاط ${width}x${height}، في انتظار أول إطار")
         Log.i(TAG, "Screen capture started: ${width}x${height}")
     }
@@ -223,7 +240,7 @@ class ScreenCaptureService : Service() {
                         }
                     }
                     lastUsageQueryTime = now
-                    val shouldSave = currentForegroundPackage == TARGET_GAME_PACKAGE
+                    val shouldSave = currentForegroundPackage == TARGET_GAME_PACKAGE && !manuallyPaused
                     if (saveFramesEnabled != shouldSave) {
                         saveFramesEnabled = shouldSave
                         writeCaptureStatus(if (shouldSave) "تم اكتشاف لعبة Ronda؛ بدأ حفظ صور اللعب تلقائياً" else "اللعبة Ronda ليست في المقدمة؛ توقف حفظ الصور مع الاحتفاظ بآخر صورة")
@@ -314,6 +331,8 @@ class ScreenCaptureService : Service() {
         mediaProjection = null
 
         try {
+            floatingOverlay?.hide()
+            floatingOverlay = null
             virtualDisplay?.release()
             virtualDisplay = null
             imageReader?.setOnImageAvailableListener(null, null)
@@ -350,6 +369,7 @@ class ScreenCaptureService : Service() {
         const val ACTION_STOP = "com.rondaai.action.STOP_CAPTURE"
         const val ACTION_PAUSE_SAVING = "com.rondaai.action.PAUSE_SAVING"
         const val ACTION_RESUME_SAVING = "com.rondaai.action.RESUME_SAVING"
+        const val ACTION_TOGGLE_PAUSE = "com.rondaai.action.TOGGLE_PAUSE"
         private const val TAG = "RondaScreenCapture"
         private const val TARGET_GAME_PACKAGE = "com.sandukhan.ronda"
         private const val NOTIFICATION_ID = 4101

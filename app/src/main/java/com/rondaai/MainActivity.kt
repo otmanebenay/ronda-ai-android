@@ -6,6 +6,7 @@ import android.app.AppOpsManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.net.Uri
 import android.os.Process
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private var isCapturing by mutableStateOf(false)
     private var latestCapture by mutableStateOf<Bitmap?>(null)
     private var awaitingUsageAccess = false
+    private var awaitingOverlayAccess = false
 
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -108,6 +110,16 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             return
         }
+        requestOverlayPermission()
+    }
+
+    private fun requestOverlayPermission() {
+        if (!Settings.canDrawOverlays(this)) {
+            awaitingOverlayAccess = true
+            assistantStatus = "اسمح لـ RONDA AI بالظهور فوق التطبيقات لتفعيل الأيقونة العائمة."
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
         requestCapturePermission()
     }
 
@@ -115,7 +127,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (awaitingUsageAccess && hasUsageAccess()) {
             awaitingUsageAccess = false
-            assistantStatus = "تم تفعيل مراقبة اللعبة. وافق الآن على مشاركة الشاشة لبدء الالتقاط."
+            assistantStatus = "تم تفعيل مراقبة اللعبة. نحتاج الآن إذن الأيقونة العائمة."
+            requestOverlayPermission()
+        } else if (awaitingOverlayAccess && Settings.canDrawOverlays(this)) {
+            awaitingOverlayAccess = false
+            assistantStatus = "تم السماح بالأيقونة العائمة. وافق الآن على مشاركة الشاشة."
             requestCapturePermission()
         }
     }
